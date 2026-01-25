@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.env
+
+# MCP Crawler Specific
+outputs/
+jobs/
+logs/
+server.log
+server.pid
+*.pdf
+*.csv
+*.json
+!dashboard/package.json
+!dashboard/package-lock.json
+
+# Node.js
+dashboard/node_modules/
+dashboard/dist/
+dashboard/.env
+dashboard/.DS_Store
+
+# OS
+.DS_Store
+Thumbs.db

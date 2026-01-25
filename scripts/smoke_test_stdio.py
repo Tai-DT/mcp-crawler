@@ -6,9 +6,9 @@ from mcp.client.stdio import StdioServerParameters, stdio_client
 
 async def main() -> None:
     server = StdioServerParameters(
-        command="python3",
-        args=["selenium_mcp_server.py"],
-        cwd=".",
+        command="/Volumes/FastVault/firecrawl-mcp/mcp-crawler/venv/bin/python3",
+        args=["/Volumes/FastVault/firecrawl-mcp/mcp-crawler/selenium_mcp_server.py"],
+        cwd="/Volumes/FastVault/firecrawl-mcp/mcp-crawler",
     )
 
     async with stdio_client(server) as (read, write):

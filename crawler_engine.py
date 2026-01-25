@@ -1,3 +1,4 @@
+import os
 import logging
 import time
 from typing import Any, Dict, Optional, Union
@@ -26,7 +27,16 @@ class CrawlerEngine:
         options.add_argument("--disable-dev-shm-usage")
         options.add_argument("--disable-gpu")
         options.add_argument("--disable-extensions")
-        service = Service(ChromeDriverManager().install())
+        
+        # Docker specific checks
+        if os.path.exists("/usr/bin/chromium"):
+            options.binary_location = "/usr/bin/chromium"
+        
+        if os.path.exists("/usr/bin/chromedriver"):
+            service = Service("/usr/bin/chromedriver")
+        else:
+            service = Service(ChromeDriverManager().install())
+            
         driver = webdriver.Chrome(service=service, options=options)
         driver.set_page_load_timeout(DEFAULT_PAGE_TIMEOUT)
         return driver

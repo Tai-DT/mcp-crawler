@@ -1,18 +1,15 @@
 # Use an official Python runtime with Selenium pre-installed or install it
-FROM python:3.9-slim
+FROM python:3.12-slim
 
-# Install system dependencies for Chrome
+# Install system dependencies for Chromium
 RUN apt-get update && apt-get install -y \
     wget \
     gnupg \
     unzip \
     curl \
     ca-certificates \
-    && install -m 0755 -d /etc/apt/keyrings \
-    && wget -qO- https://dl-ssl.google.com/linux/linux_signing_key.pub | gpg --dearmor -o /etc/apt/keyrings/google-chrome.gpg \
-    && echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/google-chrome.gpg] http://dl.google.com/linux/chrome/deb/ stable main" > /etc/apt/sources.list.d/google-chrome.list \
-    && apt-get update && apt-get install -y \
-    google-chrome-stable \
+    chromium \
+    chromium-driver \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 
 # Set display port for Chrome

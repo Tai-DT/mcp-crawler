@@ -28,6 +28,7 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 from webdriver_manager.chrome import ChromeDriverManager
+import os
 import time
 import logging
 from typing import Any, Dict, Optional, Union
@@ -69,13 +70,21 @@ def init_driver(headless=True):
             options.add_argument("--headless=new")
         except Exception:
             options.add_argument("--headless")
+    
     options.add_argument("--no-sandbox")
     options.add_argument("--disable-dev-shm-usage")
     options.add_argument("--disable-gpu")
     options.add_argument("--disable-extensions")
-    # Optional: run with a window so some sites behave better
-    # options.add_argument("--window-size=1280,1024")
-    service = Service(ChromeDriverManager().install())
+    
+    # Docker specific checks
+    if os.path.exists("/usr/bin/chromium"):
+        options.binary_location = "/usr/bin/chromium"
+    
+    if os.path.exists("/usr/bin/chromedriver"):
+        service = Service("/usr/bin/chromedriver")
+    else:
+        service = Service(ChromeDriverManager().install())
+        
     driver = webdriver.Chrome(service=service, options=options)
     driver.set_page_load_timeout(DEFAULT_PAGE_TIMEOUT)
     return driver
@@ -1472,6 +1481,615 @@ def extract_product_details(
         
         return results
         
+    finally:
+        if driver:
+            try:
+                driver.quit()
+            except:
+                pass
+
+
+@mcp.tool()
+def take_screenshot(
+    url: str,
+    filename: Optional[str] = None,
+    full_page: bool = True,
+    headless: bool = True,
+    wait: float = 1,
+    wait_for: Optional[str] = None,
+    width: int = 1920,
+    height: int = 1080,
+) -> Dict[str, Any]:
+    """Capture a screenshot of a webpage.
+    
+    - url: page URL to capture
+    - filename: output filename (auto-generated if not provided)
+    - full_page: capture full page or just viewport (default True)
+    - headless: run browser headless (default True)
+    - wait: seconds to wait after page load (default 1)
+    - wait_for: optional selector to wait for before capture
+    - width: viewport width (default 1920)
+    - height: viewport height (default 1080)
+    
+    Returns path to saved screenshot.
+    """
+    import os
+    from datetime import datetime
+    
+    _validate_url(url)
+    
+    # Create screenshots directory
+    screenshot_dir = "outputs/screenshots"
+    os.makedirs(screenshot_dir, exist_ok=True)
+    
+    # Generate filename if not provided
+    if not filename:
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        parsed = urlparse(url)
+        domain = parsed.netloc.replace(".", "_")
+        filename = f"{domain}_{timestamp}.png"
+    
+    filepath = os.path.join(screenshot_dir, filename)
+    
+    driver = None
+    try:
+        driver = init_driver(headless=headless)
+        driver.set_window_size(width, height)
+        
+        logging.info(f"Taking screenshot of: {url}")
+        driver.get(url)
+        
+        if wait_for:
+            _wait_for_selector(driver, wait_for, timeout_s=15)
+        
+        if wait > 0:
+            time.sleep(wait)
+        
+        if full_page:
+            # Get full page dimensions
+            total_height = driver.execute_script("return document.body.scrollHeight")
+            total_width = driver.execute_script("return document.body.scrollWidth")
+            driver.set_window_size(max(width, total_width), total_height)
+            time.sleep(0.5)  # Allow reflow
+        
+        driver.save_screenshot(filepath)
+        
+        # Get file size
+        file_size = os.path.getsize(filepath)
+        
+        return {
+            "status": "ok",
+            "url": url,
+            "filepath": filepath,
+            "filename": filename,
+            "file_size": file_size,
+            "dimensions": {
+                "width": width if not full_page else driver.execute_script("return document.body.scrollWidth"),
+                "height": height if not full_page else driver.execute_script("return document.body.scrollHeight"),
+            },
+        }
+    except Exception as e:
+        logging.exception(f"Screenshot failed: {e}")
+        return {"status": "error", "error": str(e)}
+    finally:
+        if driver:
+            try:
+                driver.quit()
+            except:
+                pass
+
+
+@mcp.tool()
+def take_element_screenshot(
+    url: str,
+    selector: str,
+    filename: Optional[str] = None,
+    headless: bool = True,
+    wait: float = 1,
+    wait_for: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Capture screenshot of a specific element on a page.
+    
+    - url: page URL
+    - selector: CSS or XPath selector for the element (e.g., "css:.product-image")
+    - filename: output filename (auto-generated if not provided)
+    - headless: run browser headless (default True)
+    - wait: seconds to wait after page load (default 1)
+    - wait_for: optional selector to wait for before capture
+    
+    Returns path to saved screenshot.
+    """
+    import os
+    from datetime import datetime
+    
+    _validate_url(url)
+    
+    screenshot_dir = "outputs/screenshots"
+    os.makedirs(screenshot_dir, exist_ok=True)
+    
+    if not filename:
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        filename = f"element_{timestamp}.png"
+    
+    filepath = os.path.join(screenshot_dir, filename)
+    
+    driver = None
+    try:
+        driver = init_driver(headless=headless)
+        driver.get(url)
+        
+        if wait_for:
+            _wait_for_selector(driver, wait_for, timeout_s=15)
+        
+        if wait > 0:
+            time.sleep(wait)
+        
+        by, sel = parse_selector(selector)
+        element = driver.find_element(by, sel)
+        
+        # Scroll element into view
+        driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", element)
+        time.sleep(0.3)
+        
+        element.screenshot(filepath)
+        
+        return {
+            "status": "ok",
+            "url": url,
+            "selector": selector,
+            "filepath": filepath,
+            "filename": filename,
+            "element_size": {
+                "width": element.size["width"],
+                "height": element.size["height"],
+            },
+        }
+    except Exception as e:
+        logging.exception(f"Element screenshot failed: {e}")
+        return {"status": "error", "error": str(e)}
+    finally:
+        if driver:
+            try:
+                driver.quit()
+            except:
+                pass
+
+
+@mcp.tool()
+def manage_cookies(
+    url: str,
+    action: str = "get",
+    cookies: Optional[List[Dict[str, Any]]] = None,
+    headless: bool = True,
+) -> Dict[str, Any]:
+    """Manage browser cookies - get, set, or clear.
+    
+    - url: page URL to navigate to
+    - action: "get" (retrieve cookies), "set" (add cookies), "clear" (delete all), "delete" (delete specific)
+    - cookies: list of cookie dicts for "set" action, format: [{"name": "key", "value": "val", ...}]
+    - headless: run browser headless (default True)
+    
+    Returns current cookies after action.
+    """
+    _validate_url(url)
+    
+    driver = None
+    try:
+        driver = init_driver(headless=headless)
+        driver.get(url)
+        time.sleep(1)
+        
+        if action == "get":
+            current_cookies = driver.get_cookies()
+            return {
+                "status": "ok",
+                "action": "get",
+                "cookies": current_cookies,
+                "count": len(current_cookies),
+            }
+        
+        elif action == "set":
+            if not cookies:
+                return {"status": "error", "error": "cookies parameter required for 'set' action"}
+            
+            for cookie in cookies:
+                try:
+                    driver.add_cookie(cookie)
+                except Exception as e:
+                    logging.warning(f"Failed to add cookie {cookie.get('name')}: {e}")
+            
+            # Refresh to apply cookies
+            driver.refresh()
+            time.sleep(0.5)
+            
+            return {
+                "status": "ok",
+                "action": "set",
+                "cookies_added": len(cookies),
+                "current_cookies": driver.get_cookies(),
+            }
+        
+        elif action == "clear":
+            driver.delete_all_cookies()
+            return {
+                "status": "ok",
+                "action": "clear",
+                "message": "All cookies cleared",
+            }
+        
+        elif action == "delete":
+            if not cookies:
+                return {"status": "error", "error": "cookies parameter required with cookie names to delete"}
+            
+            deleted = []
+            for cookie in cookies:
+                name = cookie.get("name") if isinstance(cookie, dict) else cookie
+                try:
+                    driver.delete_cookie(name)
+                    deleted.append(name)
+                except:
+                    pass
+            
+            return {
+                "status": "ok",
+                "action": "delete",
+                "deleted": deleted,
+                "current_cookies": driver.get_cookies(),
+            }
+        
+        else:
+            return {"status": "error", "error": f"Unknown action: {action}. Use 'get', 'set', 'clear', or 'delete'"}
+    
+    finally:
+        if driver:
+            try:
+                driver.quit()
+            except:
+                pass
+
+
+@mcp.tool()
+def login_and_extract(
+    login_url: str,
+    target_url: str,
+    username_selector: str,
+    password_selector: str,
+    submit_selector: str,
+    username: str,
+    password: str,
+    fields: Dict[str, Union[str, Dict[str, Any]]],
+    success_indicator: Optional[str] = None,
+    headless: bool = True,
+    wait_after_login: float = 2,
+) -> Dict[str, Any]:
+    """Login to a website and then extract data from a protected page.
+    
+    - login_url: URL of the login page
+    - target_url: URL to extract data from after login
+    - username_selector: CSS/XPath selector for username input
+    - password_selector: CSS/XPath selector for password input  
+    - submit_selector: CSS/XPath selector for submit button
+    - username: username/email to login
+    - password: password to login
+    - fields: extraction fields (same format as extract tool)
+    - success_indicator: optional selector to verify login success
+    - headless: run browser headless (default True)
+    - wait_after_login: seconds to wait after login (default 2)
+    
+    Returns extracted data from target URL.
+    """
+    _validate_url(login_url)
+    _validate_url(target_url)
+    
+    driver = None
+    try:
+        driver = init_driver(headless=headless)
+        
+        # Step 1: Navigate to login page
+        logging.info(f"Navigating to login page: {login_url}")
+        driver.get(login_url)
+        time.sleep(1)
+        
+        # Step 2: Fill in credentials
+        by_user, sel_user = parse_selector(username_selector)
+        by_pass, sel_pass = parse_selector(password_selector)
+        by_submit, sel_submit = parse_selector(submit_selector)
+        
+        username_input = driver.find_element(by_user, sel_user)
+        password_input = driver.find_element(by_pass, sel_pass)
+        submit_button = driver.find_element(by_submit, sel_submit)
+        
+        username_input.clear()
+        username_input.send_keys(username)
+        password_input.clear()
+        password_input.send_keys(password)
+        
+        # Step 3: Submit
+        submit_button.click()
+        time.sleep(wait_after_login)
+        
+        # Step 4: Verify login success
+        login_success = True
+        if success_indicator:
+            try:
+                by, sel = parse_selector(success_indicator)
+                driver.find_element(by, sel)
+            except:
+                login_success = False
+                return {
+                    "status": "error",
+                    "error": "Login failed - success indicator not found",
+                    "current_url": driver.current_url,
+                }
+        
+        # Step 5: Navigate to target URL
+        logging.info(f"Navigating to target: {target_url}")
+        driver.get(target_url)
+        time.sleep(1)
+        
+        # Step 6: Extract data
+        results: Dict[str, Any] = {}
+        for name, descriptor in fields.items():
+            try:
+                results[name] = extract_with_descriptor(driver, descriptor)
+            except Exception as e:
+                logging.exception(f"Failed to extract {name}: {e}")
+                results[name] = None
+        
+        return {
+            "status": "ok",
+            "login_success": login_success,
+            "login_url": login_url,
+            "target_url": target_url,
+            "results": results,
+        }
+    
+    except Exception as e:
+        logging.exception(f"Login and extract failed: {e}")
+        return {"status": "error", "error": str(e)}
+    finally:
+        if driver:
+            try:
+                driver.quit()
+            except:
+                pass
+
+
+@mcp.tool()
+def execute_javascript(
+    url: str,
+    script: str,
+    headless: bool = True,
+    wait: float = 1,
+    wait_for: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Execute custom JavaScript on a page and return the result.
+    
+    - url: page URL
+    - script: JavaScript code to execute (use 'return' to get a value back)
+    - headless: run browser headless (default True)
+    - wait: seconds to wait after page load (default 1)
+    - wait_for: optional selector to wait for before executing
+    
+    Example scripts:
+        - "return document.title"
+        - "return document.querySelectorAll('.product').length"
+        - "return JSON.stringify(performance.timing)"
+    
+    Returns the result of the JavaScript execution.
+    """
+    _validate_url(url)
+    
+    driver = None
+    try:
+        driver = init_driver(headless=headless)
+        driver.get(url)
+        
+        if wait_for:
+            _wait_for_selector(driver, wait_for, timeout_s=15)
+        
+        if wait > 0:
+            time.sleep(wait)
+        
+        result = driver.execute_script(script)
+        
+        return {
+            "status": "ok",
+            "url": url,
+            "script": script,
+            "result": result,
+        }
+    except Exception as e:
+        logging.exception(f"JavaScript execution failed: {e}")
+        return {"status": "error", "error": str(e)}
+    finally:
+        if driver:
+            try:
+                driver.quit()
+            except:
+                pass
+
+
+@mcp.tool()
+def get_page_metrics(
+    url: str,
+    headless: bool = True,
+    wait: float = 2,
+) -> Dict[str, Any]:
+    """Get performance metrics and page statistics.
+    
+    - url: page URL to analyze
+    - headless: run browser headless (default True)
+    - wait: seconds to wait for page to fully load (default 2)
+    
+    Returns performance timing, resource counts, console logs, etc.
+    """
+    _validate_url(url)
+    
+    driver = None
+    try:
+        driver = init_driver(headless=headless)
+        
+        # Enable performance logging
+        driver.get(url)
+        time.sleep(wait)
+        
+        metrics = {
+            "url": url,
+            "title": driver.title,
+            "current_url": driver.current_url,
+        }
+        
+        # Performance timing
+        try:
+            timing = driver.execute_script("""
+                const timing = performance.timing;
+                return {
+                    dns: timing.domainLookupEnd - timing.domainLookupStart,
+                    connect: timing.connectEnd - timing.connectStart,
+                    ttfb: timing.responseStart - timing.requestStart,
+                    download: timing.responseEnd - timing.responseStart,
+                    domInteractive: timing.domInteractive - timing.navigationStart,
+                    domComplete: timing.domComplete - timing.navigationStart,
+                    load: timing.loadEventEnd - timing.navigationStart,
+                };
+            """)
+            metrics["timing"] = timing
+        except:
+            pass
+        
+        # Resource counts
+        try:
+            resources = driver.execute_script("""
+                const entries = performance.getEntriesByType('resource');
+                const counts = {};
+                entries.forEach(e => {
+                    const type = e.initiatorType || 'other';
+                    counts[type] = (counts[type] || 0) + 1;
+                });
+                return {
+                    total: entries.length,
+                    by_type: counts,
+                    total_size: entries.reduce((sum, e) => sum + (e.transferSize || 0), 0),
+                };
+            """)
+            metrics["resources"] = resources
+        except:
+            pass
+        
+        # Page dimensions
+        metrics["dimensions"] = {
+            "viewport_width": driver.execute_script("return window.innerWidth"),
+            "viewport_height": driver.execute_script("return window.innerHeight"),
+            "page_width": driver.execute_script("return document.body.scrollWidth"),
+            "page_height": driver.execute_script("return document.body.scrollHeight"),
+        }
+        
+        # Element counts
+        metrics["elements"] = {
+            "total": driver.execute_script("return document.getElementsByTagName('*').length"),
+            "images": len(driver.find_elements(By.CSS_SELECTOR, "img")),
+            "links": len(driver.find_elements(By.CSS_SELECTOR, "a")),
+            "forms": len(driver.find_elements(By.CSS_SELECTOR, "form")),
+            "scripts": len(driver.find_elements(By.CSS_SELECTOR, "script")),
+            "stylesheets": len(driver.find_elements(By.CSS_SELECTOR, "link[rel='stylesheet']")),
+        }
+        
+        return {"status": "ok", "metrics": metrics}
+    
+    except Exception as e:
+        logging.exception(f"Get metrics failed: {e}")
+        return {"status": "error", "error": str(e)}
+    finally:
+        if driver:
+            try:
+                driver.quit()
+            except:
+                pass
+
+
+@mcp.tool()
+def export_to_pdf(
+    url: str,
+    filename: Optional[str] = None,
+    headless: bool = True,
+    wait: float = 2,
+    print_background: bool = True,
+    landscape: bool = False,
+    page_ranges: str = "",
+) -> Dict[str, Any]:
+    """Export a webpage to a PDF file using Chrome Print-to-PDF.
+    
+    - url: page URL to export
+    - filename: output filename (auto-generated if not provided)
+    - headless: must be True for PDF export to work
+    - wait: seconds to wait for page to stabilize (default 2)
+    - print_background: include background colors and images (default True)
+    - landscape: use landscape orientation (default False)
+    - page_ranges: specific pages to print (e.g. '1-5, 8, 11-13')
+    
+    Returns path to saved PDF.
+    """
+    import os
+    import base64
+    from datetime import datetime
+    from urllib.parse import urlparse
+    
+    if not headless:
+        return {"status": "error", "error": "PDF export requires headless=True"}
+    
+    _validate_url(url)
+    
+    # Create outputs directory
+    output_dir = "outputs"
+    os.makedirs(output_dir, exist_ok=True)
+    
+    # Generate filename
+    if not filename:
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        parsed = urlparse(url)
+        domain = parsed.netloc.replace(".", "_")
+        filename = f"{domain}_{timestamp}.pdf"
+    
+    if not filename.endswith(".pdf"):
+        filename += ".pdf"
+        
+    filepath = os.path.join(output_dir, filename)
+    
+    driver = None
+    try:
+        driver = init_driver(headless=True)
+        driver.get(url)
+        time.sleep(wait)
+        
+        # Chrome DevTools Protocol command for PDF
+        params = {
+            "printBackground": print_background,
+            "landscape": landscape,
+            "pageRanges": page_ranges,
+            "displayHeaderFooter": False,
+        }
+        
+        # Execute CDP command
+        result = driver.execute_cdp_cmd("Page.printToPDF", params)
+        
+        # Write base64 data to file
+        with open(filepath, "wb") as f:
+            f.write(base64.b64decode(result["data"]))
+            
+        file_size = os.path.getsize(filepath)
+        
+        return {
+            "status": "ok",
+            "url": url,
+            "filepath": filepath,
+            "filename": filename,
+            "file_size": file_size,
+            "message": f"PDF exported successfully to {filename}",
+        }
+    except Exception as e:
+        logging.exception(f"PDF export failed: {e}")
+        return {"status": "error", "error": str(e)}
     finally:
         if driver:
             try:
