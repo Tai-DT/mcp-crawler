@@ -3,18 +3,10 @@ version: '3.8'
 services:
   mcp-api:
     build: .
+    image: mcp-crawler-api
     ports:
       - "8000:8000"
     volumes:
       - .:/app
     environment:
       - PYTHONUNBUFFERED=1
-
-  dashboard:
-    build:
-      context: ./dashboard
-      dockerfile: ../Dockerfile.frontend
-    ports:
-      - "5173:5173"
-    depends_on:
-      - mcp-api

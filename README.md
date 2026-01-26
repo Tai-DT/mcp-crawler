@@ -78,21 +78,11 @@ python3 server_api.py
 # API sẽ chạy tại http://localhost:8000
 ```
 
-### Dashboard
-
-```bash
-cd dashboard
-npm install
-npm run dev
-# Dashboard tại http://localhost:5173
-```
-
 ### Docker
 
 ```bash
 docker-compose up -d
 # API: http://localhost:8000
-# Dashboard: http://localhost:5173
 ```
 
 ## ⚙️ Cấu Hình MCP Client
@@ -214,11 +204,6 @@ mcp-crawler/
 ├── requirements.txt        # Python dependencies
 ├── Dockerfile              # Docker image
 ├── docker-compose.yml      # Docker Compose
-├── dashboard/              # React dashboard
-│   ├── src/
-│   │   ├── App.jsx
-│   │   └── index.css
-│   └── package.json
 ├── outputs/                # Extracted data
 │   └── screenshots/        # Captured screenshots
 ├── jobs/                   # Job history
